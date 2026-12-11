@@ -6,7 +6,10 @@
     const root=document.getElementById('six-care-inbox');if(mounted||!root)return;mounted=true;
     if(typeof Vue==='undefined'||typeof Axios==='undefined'){const root=document.getElementById('six-care-inbox');root.removeAttribute('v-cloak');root.textContent='消息页面加载失败，请刷新重试。';return;}
     Vue.prototype.lang=window.lang||{};
-    new Vue({el:'#six-care-inbox',components:{asideMenu,topMenu},mounted(){document.title='关怀消息';},data(){return {list:[],count:0,unread:0,page:1,onlyUnread:false,message:null,error:'',loading:false,busy:false,sequence:0,pendingRead:null};},created(){this.load();},methods:{
+    const components={};
+    if(typeof asideMenu!=='undefined')components.asideMenu=asideMenu;
+    if(typeof topMenu!=='undefined')components.topMenu=topMenu;
+    new Vue({el:'#six-care-inbox',components,mounted(){document.title='关怀消息';},data(){return {list:[],count:0,unread:0,page:1,onlyUnread:false,message:null,error:'',loading:false,busy:false,sequence:0,pendingRead:null};},created(){this.load();},methods:{
       showError(e){this.error=e.message;if(e.code==='SIX_SESSION_CHANGED'){this.sequence++;this.list=[];this.count=0;this.unread=0;this.message=null;this.loading=false;}},
       async load() {
         const seq = ++this.sequence;

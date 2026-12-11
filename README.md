@@ -1,15 +1,15 @@
 # V10 用户关怀插件
 
-**发行版本：** [v0.4.0](https://github.com/006IDC/v10-client-care-public/releases/tag/v0.4.0)（预发行）。[安装与升级](docs/INSTALLATION.md) · [兼容范围](docs/COMPATIBILITY.md) · [发行验证](docs/RELEASE-0.4.0.md)。
+**当前预发行：** [v0.4.1](https://github.com/006IDC/v10-client-care-public/releases/tag/v0.4.1)。[安装与首次使用](docs/INSTALLATION.md) · [兼容范围](docs/COMPATIBILITY.md) · [变更](CHANGELOG.md)。
 
-仅支持声明已验的指定10.7.5与PC场景；原生mobile、10.4.6及真实渠道未外推。同公开旧版走原生本地升级，不用卸载重装代替。
+支持指定10.7.5原包；官方默认 PC 主题同时提供响应式手机 H5。具体已验业务见兼容范围，10.4.6、独立 mobile 与第三方主题未验。同公开旧版走原生本地升级，不用卸载重装代替。
 
 
 面向智简魔方 V10 的客户筛选、关怀规则和投递记录插件。系统管理员可以根据客户、注册时间、活跃度及持有商品筛选对象，预览名单和消息，再按一次性或周期计划发送。客户可在自己的「关怀消息」中查看、标记已读或删除站内信。
 
 ## 安装
 
-1. 准备带原生任务调度和队列的 V10 站点，PHP 启用 DOM、mbstring 和 PDO MySQL。本候选仅在 V10 10.7.5 隔离站验收；10.7.4、10.4.6 等其他版本尚未验证。
+1. 准备带原生任务调度和队列的 V10 站点，PHP 启用 DOM、mbstring 和 PDO MySQL。0.4.1 已在 V10 10.7.5 隔离站用最终 ZIP 验收；10.7.4、10.4.6 等其他版本尚未验证。
 2. 将 `six_client_care/` 整个目录放入站点的 `public/plugins/addon/`，在原生后台应用列表安装并启用「用户关怀」。后台管理和客户收件箱由 V10 注册菜单。测试文件不属于插件目录。
 3. 给管理员分配原生「用户关怀」权限后打开插件，新建规则、选择客户和渠道、先做合成样本测试与名单预览，再保存草稿或启用。邮件规则需要一个启用的原生邮件接口。查看「发送记录」可核对各批次和投递状态。
 
@@ -35,4 +35,4 @@ PHP 行为用例使用合成记录、内存 SQLite 和模拟邮件驱动。前�
 
 使用本仓已提交源码运行 `python3 tools/build.py --output dist`，生成只含本插件目录的安装 ZIP、逐文件清单和 SHA256SUMS。构建不读取工作树未提交修改，不包含宿主、测试数据或 Git 历史。安装前核验摘要，再将插件目录放入宿主 `public/plugins/addon/`。
 
-版本 0.3.0 的历史验证范围见 [VALIDATION.md](VALIDATION.md)。0.4.0 候选的本轮证据见 [整改记录](docs/remediation-20261210.md)。
+版本 0.3.0 的历史验证范围见 [VALIDATION.md](VALIDATION.md)。0.4.0 的既有证据见 [整改记录](docs/remediation-20261210.md)；0.4.1 手机页菜单依赖修复见 [变更记录](CHANGELOG.md)，默认主题响应式 H5 已实走列表、读信、已读与删除；独立 mobile 主题未验。

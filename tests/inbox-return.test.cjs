@@ -37,7 +37,9 @@ function inbox(layout) {
     screen = this;
     options.created.call(this);
   }
-  vm.runInNewContext(script, {Vue, Axios, document: {readyState: 'complete', getElementById: () => ({})}, window: {}, asideMenu: {}, topMenu: {}});
+  const globals = {Vue, Axios, document: {readyState: 'complete', getElementById: () => ({})}, window: {}};
+  if (layout === 'pc') Object.assign(globals, {asideMenu: {}, topMenu: {}});
+  vm.runInNewContext(script, globals);
   return {screen, rows, settle: value => settle(value), back: () => vm.runInNewContext(back, screen)};
 }
 
