@@ -2,8 +2,9 @@
 namespace addon\six_client_care\service;
 
 use think\facade\Db;
+use app\admin\model\AuthRuleModel;
 
-/** Whole-site delivery requires the native system administrator. */
+/** A rule remains active only while its author has native management rights. */
 final class Authorization
 {
     public static function capture(): array
@@ -19,9 +20,13 @@ final class Authorization
         if (is_string($authorization)) {
             $authorization = json_decode($authorization, true);
         }
-        if ((int) ($authorization['admin_id'] ?? 0) !== 1 ||
-            !Db::name('admin')->where('id', 1)->where('status', 1)->find()) {
-            throw new \InvalidArgumentException('规则须由有效的系统管理员复核保存');
+        $adminId=(int)($authorization['admin_id']??0);
+        if($adminId<1 || !Db::name('admin')->where('id',$adminId)->where('status',1)->find()) {
+            throw new \InvalidArgumentException('规则须由有效管理员复核保存');
+        }
+        if($adminId!==1 && !in_array('addon\\six_client_care\\controller\\AdminController::create',
+            (new AuthRuleModel())->getAdminAuthRule($adminId),true)) {
+            throw new \InvalidArgumentException('规则管理员已无用户关怀管理权限');
         }
     }
 }

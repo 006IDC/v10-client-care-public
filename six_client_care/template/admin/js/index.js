@@ -42,7 +42,7 @@
         hostStates:[{value:'Active',label:'使用中'},{value:'Pending',label:'开通中'},{value:'Suspended',label:'已暂停'},{value:'Grace',label:'宽限期'}],
         query:{keywords:'',status:'',channel:'',page:1,limit:20},rules:[],ruleCount:0,
         meta:{timezone:'UTC',live_delivery:false,interfaces:{email:[]},products:[],groups:[],modules:[],variables:[]},
-        form:defaults('UTC'),selectedVariable:'',channelDrafts:{},previousChannel:'inbox',
+        form:defaults('UTC'),syntheticResult:null,selectedVariable:'',channelDrafts:{},previousChannel:'inbox',
         clientSearch:'',clientOptions:[],clientTimer:null,clientSequence:0,
         previewData:null,previewLoading:false,previewRule:null,previewPage:1,previewFromEditor:false,previewSequence:0,
         recordRule:{},runs:[],runCount:0,runPage:1,recordsLoading:false,selectedRun:null,deliveries:[],deliveryPage:1,deliveryCount:0
@@ -61,6 +61,20 @@
       },
       beforeDestroy(){clearTimeout(this.clientTimer);},
       methods:{
+        async syntheticTest(){
+          this.syncBody();this.syntheticResult=null;this.error='';
+          try{this.syntheticResult=await api('post','/synthetic',copy(this.form));}
+          catch(e){this.error=e.message;}
+        },
+        async changeMode(){
+          if(this.busy)return;
+          const enabled=!this.meta.live_delivery;
+          if(!confirm(enabled?'启用实际投递？仅以后新建的批次会真正发送，请先用指定客户的模拟规则核对名单与内容。':'改回模拟投递？待发送的实际批次将记录为模拟，不再发送。'))return;
+          this.busy=true;this.error='';
+          try{const result=await api('put','/mode',{live_delivery:enabled});this.meta.live_delivery=result.live_delivery;this.notice=enabled?'已启用实际投递。':'已切换为模拟投递。';}
+          catch(e){this.error=e.message;}
+          finally{this.busy=false;}
+        },
         async loadRules(){this.loading=true;this.error='';try{const r=await api('get','/rules',this.query);this.rules=r.list;this.ruleCount=Number(r.count);}catch(e){this.error=e.message;this.rules=[];}finally{this.loading=false;}},
         backToRules(){if(this.view==='editor'&&!confirm('离开编辑页？尚未保存的修改将丢失。'))return;this.view='rules';this.error='';this.previewSequence++;this.loadRules();},
         restoreEditor(){this.$nextTick(()=>{if(this.$refs.bodyEditor)this.$refs.bodyEditor.innerHTML=this.form.body;});},

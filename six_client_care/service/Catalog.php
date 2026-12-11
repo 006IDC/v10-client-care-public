@@ -6,7 +6,13 @@ class Catalog
     public static function enabled(): bool { return (int)Db::name('plugin')->where('name','SixClientCare')->where('module','addon')->value('status') === 1; }
     public static function liveDelivery(): bool
     {
-        return config('six_client_care.live_delivery') === true;
+        return (int)Db::name('addon_six_client_care_setting')->where('id',1)->value('live_delivery') === 1;
+    }
+    public static function setLiveDelivery(bool $enabled): bool
+    {
+        Db::name('addon_six_client_care_setting')->where('id',1)
+            ->update(['live_delivery'=>$enabled?1:0,'updated_at'=>time()]);
+        return self::liveDelivery();
     }
 
     private static function productChoices(): array

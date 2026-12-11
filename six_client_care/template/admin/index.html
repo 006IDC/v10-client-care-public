@@ -1,7 +1,8 @@
-<link rel="stylesheet" href="/plugins/addon/six_client_care/template/admin/css/index.css?v=0.3.0">
+<link rel="stylesheet" href="/plugins/addon/six_client_care/template/admin/css/index.css?v=0.4.0">
 <div id="content" class="six-care-admin"><div id="six-care-app" v-cloak>
   <header class="care-heading"><div><h2>用户关怀</h2></div><button type="button" v-if="view!=='rules'" @click="backToRules">返回推送列表</button></header>
-  <p v-if="!meta.live_delivery" class="care-muted">模拟模式只记录投递结果。</p>
+  <p class="care-muted">当前模式：{{meta.live_delivery?'实际投递':'模拟投递'}}。模拟批次不会因切换模式自动实发；仅以后新建的批次使用新模式。</p>
+  <p v-if="allowed.manage"><button type="button" :disabled="busy" @click="changeMode">切换为{{meta.live_delivery?'模拟投递':'实际投递'}}</button></p>
   <div v-if="error" class="care-alert" role="alert">{{error}} <button type="button" @click="error=''">关闭</button></div>
   <div v-if="notice" class="care-notice" role="status">{{notice}}</div>
   <section v-if="view==='rules'" class="care-card">
@@ -37,7 +38,7 @@
       <fieldset v-if="form.schedule.kind==='weekly'"><legend>每周发送日</legend><label v-for="day in weekdays" class="care-check"><input type="checkbox" v-model="form.schedule.weekdays" :value="day.value">{{day.label}}</label></fieldset>
       <label v-if="form.schedule.kind==='monthly'">每月几号<input type="number" v-model.number="form.schedule.month_day" min="1" max="31"><small>当月无该日时取月末。</small></label>
       <label v-if="form.schedule.kind==='interval'">间隔天数<input type="number" v-model.number="form.schedule.interval_days" min="1" max="365"><small>从开始日期起按日历天计算。</small></label>
-    </div><p class="care-muted">时区：{{form.schedule.timezone}}。正常调度允许 120 秒延迟；超过容差的历史触发跳过，不集中补发。</p></section>
+    </div><p class="care-muted">时区：{{form.schedule.timezone}}。计划时间后的本批投递时限内可以继续发送，超时跳过，不集中补发。</p></section>
     <section class="care-card"><h3>推送目标</h3><p class="care-muted">不同条件同时满足；同一条件内多选任意匹配。未选择客户和产品条件时，目标为全部正常客户。</p>
       <div class="care-grid">
         <div class="care-field"><label>指定客户</label><div class="care-inline"><input v-model="clientSearch" @input="searchClients" placeholder="搜索客户名称或客户 ID" aria-label="搜索客户"><button type="button" @click="searchClients">搜索</button></div><select multiple v-model="form.filters.client_ids" size="5" aria-label="选择指定客户"><option v-for="c in clientOptions" :value="Number(c.id)">{{c.username||'未命名客户'}} (#{{c.id}})</option></select><small>多选可按住 Ctrl / Command；当前选中 {{form.filters.client_ids.length}} 位，未选表示不额外限定客户。</small><button v-if="form.filters.client_ids.length" type="button" @click="form.filters.client_ids=[]">清空客户限制</button></div>
@@ -50,7 +51,8 @@
       </div>
       <fieldset><legend>发送粒度</legend><label class="care-check"><input type="radio" value="client" v-model="form.granularity">按客户：每周期每客户一条</label><label class="care-check"><input type="radio" value="host" v-model="form.granularity">按产品：每个匹配产品一条</label></fieldset><p class="care-muted">{{audienceSummary(form)}}；{{form.granularity==='client'?'多产品合并，不开放单个产品变量。':'同一客户可能收到多条消息，启用前请核对预计条数。'}}</p>
     </section>
-    <footer class="care-form-actions"><button type="button" :disabled="busy" @click="previewEditor">消息预览与名单</button><button type="submit" :disabled="busy">{{busy?'保存中…':'保存草稿'}}</button><button type="button" class="primary" :disabled="busy" @click="save(true)">保存并启用</button><button type="button" @click="backToRules">取消</button></footer>
+    <section v-if="syntheticResult" class="care-card"><h3>合成样本测试（不发送）</h3><strong>{{syntheticResult.title}}</strong><div v-html="syntheticResult.body"></div></section>
+    <footer class="care-form-actions"><button type="button" :disabled="busy" @click="syntheticTest">合成样本测试</button><button type="button" :disabled="busy" @click="previewEditor">消息预览与名单</button><button type="submit" :disabled="busy">{{busy?'保存中…':'保存草稿'}}</button><button type="button" class="primary" :disabled="busy" @click="save(true)">保存并启用</button><button type="button" @click="backToRules">取消</button></footer>
   </form>
   <section v-if="view==='preview'" class="care-card">
     <h3>推送预览</h3><p v-if="previewLoading">正在计算名单与内容…</p><template v-if="previewData">
@@ -68,4 +70,4 @@
     <template v-if="selectedRun"><h3>批次 #{{selectedRun.id}} · 投递明细</h3><p class="care-muted">接口已受理不等于已送达；结果未知不会自动重发。</p><div class="care-table-wrap"><table><thead><tr><th>客户</th><th>渠道地址</th><th>状态</th><th>原因</th><th>完成时间</th><th>站内信已读时间</th><th>操作</th></tr></thead><tbody><tr v-for="d in deliveries" :key="d.id"><td>{{d.username}} (#{{d.client_id}})</td><td>{{d.contact}}</td><td>{{stateLabel(d.status)}}</td><td>{{d.reason||'—'}}</td><td>{{formatTime(d.finished_at)}}</td><td>{{formatTime(d.read_at)}}</td><td><button type="button" v-if="allowed.retry&&d.status==='failed'&&Number(d.attempt)<3" :disabled="busy" @click="retry(d)">重试</button></td></tr></tbody></table></div><div class="care-pagination"><span>共 {{deliveryCount}} 条</span><button type="button" :disabled="deliveryPage<=1" @click="deliveryPage--;loadDeliveries()">上一页</button><span>{{deliveryPage}}</span><button type="button" :disabled="deliveryPage*20>=deliveryCount" @click="deliveryPage++;loadDeliveries()">下一页</button></div></template>
   </section>
 </div></div>
-<script defer src="/plugins/addon/six_client_care/template/admin/js/index.js?v=0.3.0"></script>
+<script defer src="/plugins/addon/six_client_care/template/admin/js/index.js?v=0.4.0"></script>

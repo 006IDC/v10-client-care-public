@@ -16,6 +16,11 @@ namespace app\common\logic {
     }
 }
 namespace app\admin\model {
+    final class AuthRuleModel
+    {
+        public static $permissions=[];
+        public function getAdminAuthRule($adminId): array { return self::$permissions[$adminId]??[]; }
+    }
     final class EmailLogModel
     {
         public static $rows = [];
@@ -28,6 +33,7 @@ namespace app\admin\model {
 }
 namespace {
     use addon\six_client_care\service\Engine;
+    use addon\six_client_care\service\Catalog;
     use addon\six_client_care\service\Rules;
     use app\admin\model\EmailLogModel;
     use app\common\logic\EmailLogic;
@@ -60,6 +66,8 @@ namespace {
         INSERT INTO admin VALUES (1,1),(2,1);
         CREATE TABLE plugin (name TEXT,module TEXT,status INTEGER);
         INSERT INTO plugin VALUES ('SixClientCare','addon',1),('ExampleMail','mail',1);
+        CREATE TABLE addon_six_client_care_setting (id INTEGER PRIMARY KEY,live_delivery INTEGER,updated_at INTEGER);
+        INSERT INTO addon_six_client_care_setting VALUES (1,0,0);
         CREATE TABLE client (id INTEGER,username TEXT,status INTEGER,company TEXT,email TEXT,receive_email INTEGER,create_time INTEGER,last_login_time INTEGER);
         INSERT INTO client VALUES (101,'Ada',1,'Example','ada@example.invalid',1,1,1),(102,'Sam',1,'Example','sam@example.invalid',1,1,1);
         CREATE TABLE addon_six_client_care_rule (id INTEGER PRIMARY KEY, title TEXT, channel TEXT, body TEXT,
@@ -77,6 +85,13 @@ namespace {
         SQL);
 
     $engine = new class extends Engine {
+        public function lateOccurrence(int $ruleId, int $seconds): string
+        {
+            $now=time();
+            Db::name('addon_six_client_care_rule')->where('id',$ruleId)->update(['next_run_at'=>$now-$seconds]);
+            $this->start($ruleId,$now);
+            return (string)Db::name('addon_six_client_care_run')->where('rule_id',$ruleId)->value('status');
+        }
         public function createOccurrence(int $ruleId): int
         {
             $now = time();
@@ -100,10 +115,23 @@ namespace {
     check($draft['status'] === 'draft' && Db::name('addon_six_client_care_delivery')->count() === 0, 'draft creates no delivery');
     $currentAdmin = 2;
     try {
-        Rules::preview($inbox);
-        throw new \RuntimeException('Restricted administrator reached preview');
+        Rules::save($inbox);
+        throw new \RuntimeException('Restricted administrator authored a rule');
     } catch (\InvalidArgumentException $expected) {
-        check(true, 'restricted administrator cannot preview whole-site data');
+        check(true, 'administrator without native management right cannot author a rule');
+    }
+    check(Rules::syntheticPreview($inbox)['title']==='Hello 测试客户',
+        'synthetic template test renders without sending to customers');
+    \app\admin\model\AuthRuleModel::$permissions[2]=['addon\\six_client_care\\controller\\AdminController::create'];
+    check(Rules::preview($inbox)['total_clients']===1,'delegated native manager may preview and author a rule');
+    $delegated=Rules::save($inbox);
+    check((int)$delegated['authorization']['admin_id']===2,'delegated rule captures its native author');
+    \app\admin\model\AuthRuleModel::$permissions[2]=[];
+    try {
+        \addon\six_client_care\service\Authorization::context($delegated);
+        throw new \RuntimeException('Revoked native role did not stop rule');
+    } catch (\InvalidArgumentException $expected) {
+        check(true,'revoked native manager cannot keep a rule active');
     }
     $currentAdmin = 1;
     $queue = static function (array $payload) use ($engine): int {
@@ -111,12 +139,17 @@ namespace {
         Rules::change($rule['id'], $rule['version'], 'enabled');
         return $engine->createOccurrence($rule['id']);
     };
+    $lateRule=Rules::save($inbox+['enable'=>true]);
+    check($engine->lateOccurrence($lateRule['id'],180)==='building',
+        'three-minute scheduler delay remains eligible inside the configured 60-minute window');
     $status = static function (int $id): string {
         return (string) Db::name('addon_six_client_care_delivery')->where('id', $id)->value('status');
     };
     $dryInbox = $queue($inbox);
     $dryEmail = $queue($email);
-    $live = true;
+    $live = 'true';
+    check(Catalog::liveDelivery()===false,'string configuration cannot silently enable database-controlled live mode');
+    Catalog::setLiveDelivery(true);
     $engine->deliver($dryInbox, 0);
     $engine->deliver($dryEmail, 0);
     check($status($dryInbox) === 'simulated' && $status($dryEmail) === 'simulated' &&
@@ -146,7 +179,7 @@ namespace {
     $engine->deliver($uncertain, 0);
     check($status($uncertain) === 'unknown' && count(EmailLogic::$messages) === 2, 'uncertain email is not sent again');
     $disabled = $queue($email);
-    $live = 'true';
+    Catalog::setLiveDelivery(false);
     $engine->deliver($disabled, 0);
     check($status($disabled) === 'simulated' && count(EmailLogic::$messages) === 2, 'turning off live delivery stops queued live email');
 }
