@@ -1,10 +1,10 @@
 # 独立关怀 0.4.1：安装与功能范围
 
-目标目录：`public/plugins/addon/six_client_care`。将安装ZIP解压到空目录，按顶层结构放置插件，再从原生插件管理安装、启用并分配权限；数字菜单ID使用本机原生导航。升级须先保存源码和数据库恢复物，再走原生本地升级，核旧业务，不用卸载重装代替升级。
+目标目录：`public/plugins/addon/six_client_care`。将安装ZIP解压到空目录，按顶层结构放置插件，再从原生插件管理安装、启用并分配权限。客户从用户中心原生导航点击「关怀消息」；页面地址由该站安装时生成的数字插件ID决定，形如 `/plugin/<本机插件ID>/index.htm`，不要把插件目录名填进这个页面地址。升级须先保存源码和数据库恢复物，再走原生本地升级，核旧业务，不用卸载重装代替升级。
 
 PHP DOM/mbstring/PDO MySQL、原生调度与队列、有效规则创建权限。新装默认模拟；升级先回读原模式。真实邮件/短信渠道及送达另验，不自动实发历史模拟批次。
 
-本轮仅支持声明已验的指定10.7.5与PC链路。测试实例未启用ONLY_FULL_GROUP_BY，其他严格模式保留；包不会修改目标MySQL设置。目标站的依赖与原生设置须另核，不能把该原包结果外推其他构建或主题。
+本轮基线为指定 V10 10.7.5；官方默认 PC 主题可自适应为手机 H5，无需单独 mobile 主题。具体业务验收见兼容范围。测试实例未启用ONLY_FULL_GROUP_BY，其他严格模式保留；包不会修改目标MySQL设置。目标站的依赖与原生设置须另核，不能把该原包结果外推其他构建或主题。
 
 安装字节与对应原生验收制品一致；真实渠道结果与具体部署需单独核实。历史只读检查先按准确实例授权，不自动补账、补发、迁码或重放付款。原生补丁不在本插件ZIP内，也不会由安装时偷偷应用。
 
@@ -17,6 +17,6 @@ PHP DOM/mbstring/PDO MySQL、原生调度与队列、有效规则创建权限。
 
 ## 下载与升级
 
-0.4.1 同包验收并发布后，从 [v0.4.1 Release](https://github.com/006IDC/v10-client-care-public/releases/tag/v0.4.1) 下载 `six_client_care-0.4.1.zip`，按该页随包 `SHA256SUMS.txt` 核对；发布前请继续使用已验的 [v0.4.0](https://github.com/006IDC/v10-client-care-public/releases/tag/v0.4.0)。
+安装包：[six_client_care-0.4.1.zip](https://github.com/006IDC/v10-client-care-public/releases/download/v0.4.1/six_client_care-0.4.1.zip)。SHA256 `8f6d7f50969586ba0582fabc35fdebaf88b7a113bd2d9573e15fdbd8a18d603a`。
 
 同一公开系列旧版使用原生本地升级并核旧业务，先备份，不用卸载重装代替升级；其他旧身份、整合版和不同账本不自动迁移，不能直接覆盖。
