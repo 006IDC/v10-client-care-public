@@ -15,11 +15,11 @@ class Rules
         if(!$r) throw new \InvalidArgumentException('推送规则不存在');
         return self::decode($r);
     }
-    public static function normalize(array $p): array
+    public static function normalize(array $p,bool $captureAuthorization=true): array
     {
         foreach(['title','channel','body','granularity'] as $key) if(!isset($p[$key]) || !is_string($p[$key])) throw new \InvalidArgumentException('请填写标题、渠道、内容及发送粒度');
         if(!is_array($p['schedule']??null)||!is_array($p['filters']??null)) throw new \InvalidArgumentException('请配置推送时间与目标');
-        $r=['authorization'=>Authorization::capture(),'title'=>trim($p['title']),'channel'=>$p['channel'],'body'=>$p['body'],'granularity'=>$p['granularity'],'interface_name'=>(string)($p['interface_name']??''),'schedule'=>Schedule::normalize($p['schedule']),'filters'=>Audience::normalize($p['filters'])];
+        $r=['authorization'=>$captureAuthorization?Authorization::capture():[],'title'=>trim($p['title']),'channel'=>$p['channel'],'body'=>$p['body'],'granularity'=>$p['granularity'],'interface_name'=>(string)($p['interface_name']??''),'schedule'=>Schedule::normalize($p['schedule']),'filters'=>Audience::normalize($p['filters'])];
         Catalog::channel($r);
         if ($r['channel']==='inbox') $r['interface_name']='';
         Content::validate($r['title'],$r['body'],$r['channel'],$r['granularity']);
@@ -73,7 +73,7 @@ class Rules
     }
     public static function preview(array $p): array
     {
-        $r=self::normalize($p);$page=max(1,(int)($p['page']??1));$limit=max(1,min(100,(int)($p['limit']??20)));$start=($page-1)*$limit;
+        $r=self::normalize($p,false);$page=max(1,(int)($p['page']??1));$limit=max(1,min(100,(int)($p['limit']??20)));$start=($page-1)*$limit;
         $max=(int)Db::name('client')->max('id');$cursor=0;$clients=0;$messages=0;$eligible=0;$list=[];$sample=null;$now=time();$began=microtime(true);
         do {
             $batch=Audience::clientPage($r,$cursor,$max,$now);
@@ -91,5 +91,15 @@ class Rules
         }while(count($batch)===100);
         if(!$sample){$vars=['system_website_name'=>(string)configuration('website_name'),'system_website_url'=>(string)configuration('website_url'),'client_username'=>'示例客户','client_company'=>'示例公司','client_id'=>0,'matched_product_count'=>0,'product_name'=>'示例产品','product_id'=>0,'host_id'=>0,'product_due_time'=>'示例到期时间'];$sample=['title'=>Content::render($r['title'],$vars,false),'body'=>Content::render($r['body'],$vars)];}
         return ['total_clients'=>$clients,'total_messages'=>$messages,'eligible_messages'=>$eligible,'excluded_messages'=>$messages-$eligible,'list'=>$list,'next_times'=>Schedule::preview($r['schedule'],$now),'preview'=>['title'=>$sample['title'],'body'=>$sample['body']],'page'=>$page,'limit'=>$limit,'computed_at'=>$now];
+    }
+    public static function syntheticPreview(array $p): array
+    {
+        $r=self::normalize($p,false);
+        $vars=['system_website_name'=>'测试站点','system_website_url'=>'https://example.invalid',
+            'client_username'=>'测试客户','client_company'=>'测试公司','client_id'=>0,
+            'matched_product_count'=>1,'product_name'=>'测试商品','product_id'=>0,
+            'host_id'=>0,'product_due_time'=>'示例到期时间'];
+        return ['channel'=>$r['channel'],'title'=>Content::render($r['title'],$vars,false),
+            'body'=>Content::render($r['body'],$vars)];
     }
 }

@@ -4,7 +4,6 @@ use think\facade\Db;
 class Engine
 {
     const TASK_TYPE='addon_six_client_care_delivery';
-    const GRACE_SECONDS=120;
     public function tick(): void
     {
         if(!Catalog::enabled()) return;
@@ -47,9 +46,10 @@ class Engine
             $checkedVersion=(int)$row['version'];
             $r=Rules::decode($row);Authorization::context($r);Catalog::channel($r);Catalog::refs($r['filters']);
             $r['live_delivery']=Catalog::liveDelivery();
-            $scheduled=(int)$r['next_run_at'];$missed=$now-$scheduled>self::GRACE_SECONDS;
+            $scheduled=(int)$r['next_run_at'];
+            $missed=$now >= $scheduled+60*(int)$r['schedule']['dispatch_window_minutes'];
             if(!Db::name('addon_six_client_care_run')->where('rule_id',$id)->where('scheduled_at',$scheduled)->find()) {
-                Db::name('addon_six_client_care_run')->insert(['rule_id'=>$id,'scheduled_at'=>$scheduled,'rule_version'=>$r['version'],'snapshot'=>json_encode($r,JSON_UNESCAPED_UNICODE),'status'=>$missed?'missed':'building','cutoff_id'=>(int)Db::name('client')->max('id'),'created_at'=>$now,'finished_at'=>$missed?$now:0,'reason'=>$missed?'调度超过120秒容差，已跳过，未补发':'']);
+                Db::name('addon_six_client_care_run')->insert(['rule_id'=>$id,'scheduled_at'=>$scheduled,'rule_version'=>$r['version'],'snapshot'=>json_encode($r,JSON_UNESCAPED_UNICODE),'status'=>$missed?'missed':'building','cutoff_id'=>(int)Db::name('client')->max('id'),'created_at'=>$now,'finished_at'=>$missed?$now:0,'reason'=>$missed?'超过本批投递时限，未补发':'']);
             }
             $next=Schedule::next($r['schedule'],$now);
             Db::name('addon_six_client_care_rule')->where('id',$id)->update(['next_run_at'=>$next?:0,'status'=>$next?'enabled':'ended','updated_at'=>$now]);

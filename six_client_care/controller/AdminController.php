@@ -13,8 +13,6 @@ class AdminController extends PluginAdminBaseController
         try {
             $admin=get_admin_id();
             if(!$admin || !Catalog::enabled()) return json(['status'=>403,'msg'=>'请登录并启用用户关怀插件'],403);
-            if ((int)$admin!==1) return json(['status'=>403,'msg'=>'需要系统管理员权限'],403);
-            Authorization::capture();
             $data=$fn();return json(['status'=>200,'msg'=>'操作成功','data'=>$data]);
         } catch(\InvalidArgumentException $e) { return json(['status'=>400,'msg'=>$e->getMessage()]); }
         catch(\Throwable $e) { return json(['status'=>500,'msg'=>'操作未完成，请稍后重试或联系管理员'],500); }
@@ -23,8 +21,19 @@ class AdminController extends PluginAdminBaseController
     protected function pagination(): array { $p=$this->params();return [max(1,(int)($p['page']??1)),max(1,min(100,(int)($p['limit']??20)))]; }
     public function metadata(){return $this->actionResult(function(){
         $data=Catalog::metadata();
-        $data['permissions']=array_fill_keys(['view','manage','records','retry'],true);
+        $admin=(int)get_admin_id();
+        $base='addon\\six_client_care\\controller\\AdminController::';
+        $rules=$admin===1 ? null : (new \app\admin\model\AuthRuleModel())->getAdminAuthRule($admin);
+        $data['permissions']=[];
+        foreach(['view'=>'metadata','manage'=>'create','records'=>'runs','retry'=>'retry'] as $key=>$method) {
+            $data['permissions'][$key]=$admin===1 || in_array($base.$method,$rules,true);
+        }
         return $data;
+    });}
+    public function mode(){return $this->actionResult(function(){
+        $enabled=$this->request->param('live_delivery');
+        if(!in_array($enabled,[true,false,0,1,'0','1'],true)) throw new \InvalidArgumentException('投递模式无效');
+        return ['live_delivery'=>Catalog::setLiveDelivery(in_array($enabled,[true,1,'1'],true))];
     });}
     public function clients(){return $this->actionResult(function(){
         $term=trim((string)$this->request->param('keywords',''));$ids=$this->request->param('ids',[]);
@@ -46,6 +55,7 @@ class AdminController extends PluginAdminBaseController
     public function status(){return $this->actionResult(function(){return Rules::change((int)$this->request->param('id'),(int)$this->request->param('version'),(string)$this->request->param('status'));});}
     public function delete(){return $this->actionResult(function(){return Rules::change((int)$this->request->param('id'),(int)$this->request->param('version'),'deleted');});}
     public function preview(){return $this->actionResult(function(){return Rules::preview($this->params());});}
+    public function synthetic(){return $this->actionResult(function(){return Rules::syntheticPreview($this->params());});}
     public function runs(){return $this->actionResult(function(){
         [$page,$limit]=$this->pagination();$q=Db::name('addon_six_client_care_run');$id=(int)$this->request->param('rule_id');if($id)$q->where('rule_id',$id);
         $count=(clone $q)->count();$list=$q->field('id,rule_id,scheduled_at,status,created_at,finished_at,reason')->order('id','desc')->page($page,$limit)->select()->toArray();
