@@ -10,4 +10,6 @@
 
 使用条件：PHP DOM/mbstring/PDO MySQL、原生调度与队列、有效规则创建权限。新装默认模拟；升级先回读原模式。真实邮件/短信渠道及送达另验，不自动实发历史模拟批次。
 
-下载 `six_client_care-0.4.0.zip` 并核本目录校验文件。源码提交 `de29ade0a107bf64d82e358b91947c38ee988b76`；安装包SHA256 `e6da6a6d2602685f9e9ab6811b7703de4e2baa082bcdd7168390d1d114cd39f1`。不要把GitHub自动源码压缩包当作插件安装包。
+下载 `six_client_care-0.4.0.zip` 并核本目录校验文件。本地已验候选来源提交（未作为公开 tag 提交）`de29ade0a107bf64d82e358b91947c38ee988b76`；安装包SHA256 `e6da6a6d2602685f9e9ab6811b7703de4e2baa082bcdd7168390d1d114cd39f1`。不要把GitHub自动源码压缩包当作插件安装包。
+
+公开源码以本版本 tag 实际指向的提交为准，见对应 GitHub Release 正文中的公开源码链接。
