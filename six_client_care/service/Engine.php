@@ -4,15 +4,41 @@ use think\facade\Db;
 class Engine
 {
     const TASK_TYPE='addon_six_client_care_delivery';
+    private const MAX_RETRIES=3;
     public function tick(): void
     {
         if(!Catalog::enabled()) return;
         $now=time();
         $expired=Db::name('addon_six_client_care_delivery')->where('status','sending')->where('lease_until','<',$now)->column('id');
         foreach($expired as $id) {
-            // Update by primary key, matching the lock order of the delivery worker.
-            Db::name('addon_six_client_care_delivery')->where('id',$id)->where('status','sending')->where('lease_until','<',$now)
-                ->update(['status'=>'unknown','reason'=>'发送进程中断或结果回写超时，需核对；未自动重发','finished_at'=>$now]);
+            Db::transaction(function()use($id,$now){
+                // A local inbox insert and its delivery state commit in one transaction.
+                // Lock the rule before the delivery, as dispatch and pause do.
+                $initial=Db::name('addon_six_client_care_delivery')->where('id',$id)->find();
+                if(!$initial) return;
+                $rule=Db::name('addon_six_client_care_rule')->where('id',$initial['rule_id'])->lock(true)->find();
+                $d=Db::name('addon_six_client_care_delivery')->where('id',$id)->where('status','sending')
+                    ->where('lease_until','<',$now)->lock(true)->find();
+                if(!$d) return;
+                $run=Db::name('addon_six_client_care_run')->where('id',$d['run_id'])->find();
+                $snapshot=$run ? json_decode($run['snapshot'],true) : null;
+                if(($snapshot['channel']??'')==='inbox') {
+                    $sent=Db::name('addon_six_client_care_message')->where('delivery_id',$id)->find();
+                    if($sent) {
+                        $changes=['status'=>'inbox','reason'=>'站内信已保存','lease_until'=>0,'finished_at'=>$now];
+                    } elseif(!$this->canDispatch($run,$rule)) {
+                        $changes=['status'=>'cancelled','reason'=>'规则失效或超过本批投递时限','lease_until'=>0,'finished_at'=>$now];
+                    } elseif((int)$d['attempt']>=self::MAX_RETRIES) {
+                        $changes=['status'=>'failed','reason'=>'站内信投递中断次数已达上限，未自动重试','lease_until'=>0,'finished_at'=>$now];
+                    } else {
+                        $changes=['status'=>'pending','attempt'=>(int)$d['attempt']+1,'queued_at'=>0,'lease_until'=>0,'reason'=>'站内信投递中断，待重新领取'];
+                    }
+                    Db::name('addon_six_client_care_delivery')->where('id',$id)->update($changes);
+                    return;
+                }
+                Db::name('addon_six_client_care_delivery')->where('id',$id)
+                    ->update(['status'=>'unknown','reason'=>'发送进程中断或结果回写超时，需核对；未自动重发','finished_at'=>$now]);
+            });
         }
         foreach(Db::name('addon_six_client_care_run')->whereIn('status',['building','ready'])->order('id')->limit(100)->select()->toArray() as $run) {
             if(!$this->withinWindow($run)) $this->expire($run);
@@ -74,6 +100,12 @@ class Engine
             Db::name('addon_six_client_care_run')->where('id',$runId)->update(['cursor_id'=>$cursor,'status'=>count($batch)<100?'ready':'building']);
         });
     }
+    private function canDispatch($run,$rule): bool
+    {
+        return $run && $run['status']==='ready' && $this->withinWindow($run)
+            && $rule && !$rule['deleted_at'] && in_array($rule['status'],['enabled','ended'],true)
+            && (int)$rule['version']===(int)$run['rule_version'];
+    }
     protected function validRule(array $run): bool
     {
         if(!Catalog::enabled()) return false;
@@ -99,9 +131,10 @@ class Engine
             Db::name('addon_six_client_care_rule')->where('id',$id)->update(['status'=>'error','next_run_at'=>0,'last_error'=>mb_substr($message,0,500),'updated_at'=>time()]);Rules::cancel($id,'规则配置失效');
         });
     }
-    protected function state(int $id,string $status,string $reason=''): void
+    protected function state(int $id,string $status,string $reason,int $attempt): void
     {
-        Db::name('addon_six_client_care_delivery')->where('id',$id)->where('status','sending')->update(['status'=>$status,'reason'=>mb_substr($reason,0,500),'lease_until'=>0,'finished_at'=>time()]);
+        Db::name('addon_six_client_care_delivery')->where('id',$id)->where('attempt',$attempt)->where('status','sending')
+            ->update(['status'=>$status,'reason'=>mb_substr($reason,0,500),'lease_until'=>0,'finished_at'=>time()]);
     }
     public function deliver(int $id,int $attempt): void
     {
@@ -113,7 +146,7 @@ class Engine
             $run=Db::name('addon_six_client_care_run')->where('id',$d['run_id'])->find();
             if(!Catalog::enabled()) return false; // Disabled plugin leaves pending work paused within its deadline.
             if($run && $run['status']==='building') return false; // An early wake-up must not consume a not-yet-ready recipient.
-            if(!$run||$run['status']!=='ready'||!$currentRule||$currentRule['deleted_at']||!in_array($currentRule['status'],['enabled','ended'],true)||(int)$currentRule['version']!==(int)$run['rule_version']||!$this->withinWindow($run)) {
+            if(!$this->canDispatch($run,$currentRule)) {
                 Db::name('addon_six_client_care_delivery')->where('id',$id)->where('status','pending')->update(['status'=>'cancelled','reason'=>'规则失效或超过本批投递时限','finished_at'=>time()]);return false;
             }
             return !!Db::name('addon_six_client_care_delivery')->where('id',$id)->where('attempt',$attempt)->where('status','pending')->update(['status'=>'sending','lease_until'=>time()+300]);
@@ -123,7 +156,7 @@ class Engine
         try {
             $d=Db::name('addon_six_client_care_delivery')->where('id',$id)->find();
             $run=Db::name('addon_six_client_care_run')->where('id',$d['run_id'])->find();
-            if(!$run || $run['status']==='building' || !$this->validRule($run)) {$this->state($id,'cancelled','规则已停用、修改或插件已卸载');return;}
+            if(!$run || $run['status']==='building' || !$this->validRule($run)) {$this->state($id,'cancelled','规则已停用、修改或插件已卸载',$attempt);return;}
             $r=json_decode($run['snapshot'],true);Authorization::context($r);Catalog::refs($r['filters']);Catalog::channel($r);
             $c=Db::name('client')->where('id',$d['client_id'])->field('id,username,status,company,email,receive_email,create_time,last_login_time')->find();
             $reason=$c?Catalog::recipient($c,$r):'客户已不存在';
@@ -132,36 +165,36 @@ class Engine
                 $hosts=Audience::hosts($r,(int)$d['client_id']);
                 if(!$hosts || ($d['host_id'] && !in_array((int)$d['host_id'],array_map('intval',array_column($hosts,'id')),true))) $reason='产品已不满足筛选条件';
             }
-            if($reason){$this->state($id,'skipped',$reason);return;}
-            if(!$this->validRule($run)||!$this->withinWindow($run)) {$this->state($id,'cancelled','发送前规则已停用或超过投递时限');return;}
+            if($reason){$this->state($id,'skipped',$reason,$attempt);return;}
+            if(!$this->validRule($run)||!$this->withinWindow($run)) {$this->state($id,'cancelled','发送前规则已停用或超过投递时限',$attempt);return;}
             // Freeze each occurrence's mode so a config change does not send queued simulations.
             if (empty($r['live_delivery']) || !Catalog::liveDelivery()) {
-                $this->state($id,'simulated','模拟投递完成');
+                $this->state($id,'simulated','模拟投递完成',$attempt);
                 return;
             }
             if($r['channel']==='inbox') {
                 Db::transaction(function()use($id,$attempt,$d,$run,$r){
                     Db::name('addon_six_client_care_rule')->where('id',$run['rule_id'])->lock(true)->find();
-                    if(!$this->validRule($run)) {$this->state($id,'cancelled','发送前规则已停用');return;}
+                    if(!$this->validRule($run)) {$this->state($id,'cancelled','发送前规则已停用',$attempt);return;}
                     Authorization::context($r);
-                    if(!Audience::clientMatches($r,(int)$d['client_id'],time())) {$this->state($id,'skipped','发送前客户已不满足授权及人群条件');return;}
+                    if(!Audience::clientMatches($r,(int)$d['client_id'],time())) {$this->state($id,'skipped','发送前客户已不满足授权及人群条件',$attempt);return;}
                     // The lease sweep and the inbox write must agree on who owns this attempt.
                     $claim=Db::name('addon_six_client_care_delivery')->where('id',$id)
                         ->where('attempt',$attempt)->where('status','sending')->lock(true)->find();
                     if(!$claim || (int)$claim['lease_until']<time()) return;
-                    if(!$this->withinWindow($run)) {$this->state($id,'cancelled','超过本批投递时限，未补发');return;}
+                    if(!$this->withinWindow($run)) {$this->state($id,'cancelled','超过本批投递时限，未补发',$attempt);return;}
                     if(!Db::name('addon_six_client_care_message')->where('delivery_id',$id)->find()) Db::name('addon_six_client_care_message')->insert(['delivery_id'=>$id,'client_id'=>$d['client_id'],'title'=>$d['title'],'body'=>Content::sanitize($d['body']),'created_at'=>time()]);
-                    $this->state($id,'inbox');
+                    $this->state($id,'inbox','',$attempt);
                 });
             } else {
                 // Persisted 'sending' is deliberately not retried after an uncertain external result.
                 $result=NativeNotice::send($r,$d,$c,$externalStarted);
-                if(!empty($result['cancelled'])) {$this->state($id,'skipped','原生发送前规则已取消发送');return;}
-                if((int)($result['status']??0)===200) $this->state($id,'accepted');
-                else $this->state($id,'unknown','接口未确认受理；请在邮件服务商核对，未自动重发');
+                if(!empty($result['cancelled'])) {$this->state($id,'skipped','原生发送前规则已取消发送',$attempt);return;}
+                if((int)($result['status']??0)===200) $this->state($id,'accepted','',$attempt);
+                else $this->state($id,'unknown','接口未确认受理；请在邮件服务商核对，未自动重发',$attempt);
             }
-        } catch(\InvalidArgumentException $e) { $this->state($id,$externalStarted?'unknown':'failed',$externalStarted?'发送结果未知，请核对接口记录':$e->getMessage()); }
-        catch(\Throwable $e) { $this->state($id,$externalStarted?'unknown':'failed',$externalStarted?'发送连接异常，结果未知，未自动重发':'发送前检查失败，未调用外部接口'); }
+        } catch(\InvalidArgumentException $e) { $this->state($id,$externalStarted?'unknown':'failed',$externalStarted?'发送结果未知，请核对接口记录':$e->getMessage(),$attempt); }
+        catch(\Throwable $e) { $this->state($id,$externalStarted?'unknown':'failed',$externalStarted?'发送连接异常，结果未知，未自动重发':'发送前检查失败，未调用外部接口',$attempt); }
         finally { if($run) $this->finish((int)$run['id']); }
     }
     protected function finish(int $runId): void
@@ -177,7 +210,7 @@ class Engine
             $currentRule=Db::name('addon_six_client_care_rule')->where('id',$initial['rule_id'])->lock(true)->find();
             $d=Db::name('addon_six_client_care_delivery')->where('id',$id)->lock(true)->find();
             if(!$d || $d['status']!=='failed') throw new \InvalidArgumentException('仅能重试确认未外发的失败记录；结果未知不能直接重发');
-            if((int)$d['attempt']>=3) throw new \InvalidArgumentException('已达到3次人工重试上限');
+            if((int)$d['attempt']>=self::MAX_RETRIES) throw new \InvalidArgumentException('已达到投递重试上限');
             $run=Db::name('addon_six_client_care_run')->where('id',$d['run_id'])->find();
             if(!$run || !$currentRule || $currentRule['deleted_at'] || !in_array($currentRule['status'],['enabled','ended'],true) || (int)$currentRule['version']!==(int)$run['rule_version'] || !Catalog::enabled() || !$this->withinWindow($run)) throw new \InvalidArgumentException('规则已变更、停用或投递时限已过，不能重试历史版本');
             Db::name('addon_six_client_care_delivery')->where('id',$id)->update(['status'=>'pending','attempt'=>(int)$d['attempt']+1,'queued_at'=>0,'finished_at'=>0,'reason'=>'']);

@@ -52,6 +52,7 @@ namespace {
     function config($key) { return $key === 'six_client_care.live_delivery' ? $GLOBALS['live'] : null; }
     function client_notice($params) { return $params['client_id'] === 101; }
     function hook($name, $params) { return $name === 'before_email_send' ? [['send' => !$GLOBALS['veto']]] : []; }
+    function add_task($payload) { return ['status' => 200]; }
     function check(bool $condition, string $message): void
     {
         if (!$condition) {
@@ -85,6 +86,10 @@ namespace {
         SQL);
 
     $engine = new class extends Engine {
+        public function settleAttempt(int $id,int $attempt,string $status): void
+        {
+            $this->state($id,$status,'stale worker',$attempt);
+        }
         public function lateOccurrence(int $ruleId, int $seconds): string
         {
             $now=time();
@@ -161,12 +166,60 @@ namespace {
     $engine->deliver($liveInbox, 0);
     check($status($liveInbox) === 'inbox' && Db::name('addon_six_client_care_message')->count() === 1,
         'enabled inbox creates exactly one message on repeated wake-up');
+    $interruptedInbox = $queue($inbox);
+    Db::name('addon_six_client_care_delivery')->where('id',$interruptedInbox)
+        ->update(['status'=>'sending','lease_until'=>time()-1]);
+    $engine->tick();
+    check($status($interruptedInbox) === 'pending',
+        'interrupted local inbox claim returns to pending instead of becoming unknown');
+    $engine->deliver($interruptedInbox, 1);
+    check($status($interruptedInbox) === 'inbox' && Db::name('addon_six_client_care_message')->count() === 2,
+        'recovered inbox claim creates one message');
+    Db::name('addon_six_client_care_delivery')->where('id',$interruptedInbox)
+        ->update(['status'=>'sending','lease_until'=>time()-1]);
+    $engine->tick();
+    check($status($interruptedInbox) === 'inbox' && Db::name('addon_six_client_care_message')->count() === 2,
+        'completed local inbox write is recognized after a lost state acknowledgement');
+    $staleWorker = $queue($inbox);
+    Db::name('addon_six_client_care_delivery')->where('id',$staleWorker)
+        ->update(['status'=>'sending','attempt'=>1,'lease_until'=>time()+300]);
+    $engine->settleAttempt($staleWorker,0,'cancelled');
+    check($status($staleWorker) === 'sending',
+        'stale worker cannot overwrite the new inbox attempt');
+    $cancelledRun = $queue($inbox);
+    $cancelledRunId = (int)Db::name('addon_six_client_care_delivery')->where('id',$cancelledRun)->value('run_id');
+    Db::name('addon_six_client_care_run')->where('id',$cancelledRunId)->update(['status'=>'cancelled']);
+    Db::name('addon_six_client_care_delivery')->where('id',$cancelledRun)
+        ->update(['status'=>'sending','lease_until'=>time()-1]);
+    $engine->tick();
+    check($status($cancelledRun) === 'cancelled',
+        'expired inbox claim from a cancelled run does not become orphan pending work');
+    $expiredRun = $queue($inbox);
+    $expiredRunId = (int)Db::name('addon_six_client_care_delivery')->where('id',$expiredRun)->value('run_id');
+    Db::name('addon_six_client_care_run')->where('id',$expiredRunId)->update(['scheduled_at'=>time()-7200]);
+    Db::name('addon_six_client_care_delivery')->where('id',$expiredRun)
+        ->update(['status'=>'sending','lease_until'=>time()-1]);
+    $engine->tick();
+    check($status($expiredRun) === 'cancelled',
+        'expired inbox run does not regain a pending delivery');
+    $exhausted = $queue($inbox);
+    Db::name('addon_six_client_care_delivery')->where('id',$exhausted)
+        ->update(['status'=>'sending','attempt'=>3,'lease_until'=>time()-1]);
+    $engine->tick();
+    check($status($exhausted) === 'failed',
+        'repeated interrupted inbox claims stop at the retry limit');
     $liveEmail = $queue($email);
     $engine->deliver($liveEmail, 0);
     $engine->deliver($liveEmail, 0);
     check($status($liveEmail) === 'accepted' && count(EmailLogic::$messages) === 1 &&
         EmailLogic::$messages[0]['email'] === 'ada@example.invalid' && count(EmailLogModel::$rows) === 1,
         'synthetic mail driver receives the intended frozen message exactly once');
+    $interruptedEmail = $queue($email);
+    Db::name('addon_six_client_care_delivery')->where('id',$interruptedEmail)
+        ->update(['status'=>'sending','lease_until'=>time()-1]);
+    $engine->tick();
+    check($status($interruptedEmail) === 'unknown' && count(EmailLogic::$messages) === 1,
+        'expired external email claim remains held for manual reconciliation');
 
     $veto = true;
     $blocked = $queue($email);
