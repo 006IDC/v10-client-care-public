@@ -1,6 +1,10 @@
 # V10 用户关怀插件
 
-**当前预发行：** [v0.4.1](https://github.com/006IDC/v10-client-care-public/releases/tag/v0.4.1)。[安装与首次使用](docs/INSTALLATION.md) · [兼容范围](docs/COMPATIBILITY.md) · [变更](CHANGELOG.md)。
+**当前预发行：** [v0.4.2](https://github.com/006IDC/v10-client-care-public/releases/tag/v0.4.2)。[安装与首次使用](docs/INSTALLATION.md) · [兼容范围](docs/COMPATIBILITY.md) · [变更](CHANGELOG.md)。
+
+**[下载安装包 six_client_care-0.4.2.zip](https://github.com/006IDC/v10-client-care-public/releases/download/v0.4.2/six_client_care-0.4.2.zip)**　[本版改动与验证](docs/RELEASE-0.4.2.md)
+
+请下载上方 ZIP，跳过 GitHub 自动生成的 Source code。解压后的插件目录为 `public/plugins/addon/six_client_care/`。启用原生定时调度与队列。首次安装默认模拟投递，确认名单和渠道后再切换实际投递。
 
 支持指定10.7.5原包；官方默认 PC 主题同时提供响应式手机 H5。具体已验业务见兼容范围，10.4.6、独立 mobile 与第三方主题未验。同公开旧版走原生本地升级，不用卸载重装代替。
 
@@ -9,7 +13,7 @@
 
 ## 安装
 
-1. 准备带原生任务调度和队列的 V10 站点，PHP 启用 DOM、mbstring 和 PDO MySQL。0.4.1 已在 V10 10.7.5 隔离站用最终 ZIP 验收；10.7.4、10.4.6 等其他版本尚未验证。
+1. 准备带原生任务调度和队列的 V10 站点，PHP 启用 DOM、mbstring 和 PDO MySQL。0.4.2 已在 V10 10.7.5 隔离站用最终 ZIP 验收；10.7.4、10.4.6 等其他版本尚未验证。
 2. 将 `six_client_care/` 整个目录放入站点的 `public/plugins/addon/`，在原生后台应用列表安装并启用「用户关怀」。后台管理和客户收件箱由 V10 注册菜单。测试文件不属于插件目录。
 3. 给管理员分配原生「用户关怀」权限后打开插件，新建规则、选择客户和渠道、先做合成样本测试与名单预览，再保存草稿或启用。邮件规则需要一个启用的原生邮件接口。查看「发送记录」可核对各批次和投递状态。
 
