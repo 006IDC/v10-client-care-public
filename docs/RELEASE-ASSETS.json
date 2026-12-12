@@ -1,7 +1,7 @@
 {
-  "version": "v0.4.1",
-  "installer": "six_client_care-0.4.1.zip",
-  "sha256": "8f6d7f50969586ba0582fabc35fdebaf88b7a113bd2d9573e15fdbd8a18d603a",
+  "version": "v0.4.2",
+  "installer": "six_client_care-0.4.2.zip",
+  "sha256": "e95ec21d7cada205aa2f53b0afd199600bcbee179e592e19c9460a1c17f5af85",
   "prerelease": true,
   "runtime_members": 28,
   "install_directory": "public/plugins/addon/six_client_care"
